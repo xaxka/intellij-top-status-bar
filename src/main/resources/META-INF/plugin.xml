@@ -50,6 +50,13 @@
              plugin copy left on disk and notifies the user. -->
     </extensions>
 
+    <!-- [仅诊断分支] 冒烟测试钩子：项目打开即构造 TopStatusBarManager，
+         暴露 2026.3 运行期不兼容；不合并回 master（见 DiagStartupHook） -->
+    <projectListeners>
+        <listener class="com.xixka.topstatusbar.DiagStartupHook"
+                  topic="com.intellij.openapi.project.ProjectManagerListener"/>
+    </projectListeners>
+
     <actions>
         <!-- Single root-level entry: the action registers directly at the action
              system root, so "Top Status Bar" appears exactly once in the "Add
