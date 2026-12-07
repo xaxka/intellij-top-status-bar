@@ -77,8 +77,10 @@ intellijPlatform {
         ides {
             // 2.19.0 中 ide() 助手已改名 create()（源码核实：
             // IntelliJPlatformExtension.PluginVerification.Ides 接口）
-            create(IntelliJPlatformType.IntellijIdeaCommunity, "2024.1")
-            recommended()
+            // [诊断分支] v1.0.2 已验证 2024.1~2026.2.x 通过；缺口是 2026-11-24
+            // 发布的 2026.3——只验证 2026.3.1（新）+ 2026.2.6（已知通过对照组）
+            create(IntelliJPlatformType.IntellijIdea, "2026.3.1")
+            create(IntelliJPlatformType.IntellijIdea, "2026.2.6")
         }
     }
 
