@@ -98,6 +98,14 @@ public final class TopStatusBarManager implements Disposable {
     private final List<StatusItem> items = new CopyOnWriteArrayList<>();
     private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
     /**
+     * UI components listening for service disposal. Dynamic plugin unload
+     * disposes this project service while the toolbar may still hold a
+     * previously created component; those components must stop touching the
+     * service immediately (see TopStatusBarPanel#dispose).
+     */
+    private final List<Runnable> disposeListeners = new CopyOnWriteArrayList<>();
+    private final AtomicBoolean disposed = new AtomicBoolean();
+    /**
      * All candidates of {@link #createItems()} — including the ones currently
      * switched off in the native menu — cached for the periodic decision
      * comparison so the poll does not rebuild 17 item instances every 5s.
@@ -107,8 +115,16 @@ public final class TopStatusBarManager implements Disposable {
     private String lastDecisionSnapshot = "";
     private Future<?> periodicRefresh;
 
-    public static TopStatusBarManager getInstance(@NotNull Project project) {
-        return project.getService(TopStatusBarManager.class);
+    /**
+     * @return the live project service, or {@code null} while the project is
+     * closing or the plugin is being unloaded/reloaded
+     */
+    public static @Nullable TopStatusBarManager getInstance(@NotNull Project project) {
+        if (project.isDisposed()) {
+            return null;
+        }
+        TopStatusBarManager manager = project.getService(TopStatusBarManager.class);
+        return manager == null || manager.isDisposed() ? null : manager;
     }
 
     public TopStatusBarManager(@NotNull Project project) {
@@ -147,8 +163,30 @@ public final class TopStatusBarManager implements Disposable {
         listeners.remove(listener);
     }
 
+    public void addDisposeListener(@NotNull Runnable listener) {
+        if (isDisposed()) {
+            listener.run();
+            return;
+        }
+        disposeListeners.add(listener);
+        if (isDisposed() && disposeListeners.remove(listener)) {
+            listener.run();
+        }
+    }
+
+    public void removeDisposeListener(@NotNull Runnable listener) {
+        disposeListeners.remove(listener);
+    }
+
+    public boolean isDisposed() {
+        return disposed.get();
+    }
+
 
     public void reload() {
+        if (isDisposed()) {
+            return;
+        }
         for (StatusItem item : items) {
             item.uninstall();
         }
@@ -514,11 +552,11 @@ public final class TopStatusBarManager implements Disposable {
     }
 
     private void scheduledRefresh() {
-        if (project.isDisposed()) {
+        if (project.isDisposed() || isDisposed()) {
             return;
         }
         ApplicationManager.getApplication().invokeLater(() -> {
-            if (project.isDisposed()) {
+            if (project.isDisposed() || isDisposed()) {
                 return;
             }
             // 不因 items 为空而早退：全部条目都被取消勾选时，轮询仍要能发现重新勾选
@@ -535,6 +573,9 @@ public final class TopStatusBarManager implements Disposable {
     }
 
     private void fireChanged() {
+        if (isDisposed()) {
+            return;
+        }
         AggregatorItem aggregator = null;
         for (StatusItem item : items) {
             if (item instanceof AggregatorItem) {
@@ -552,11 +593,22 @@ public final class TopStatusBarManager implements Disposable {
 
     @Override
     public void dispose() {
+        if (!disposed.compareAndSet(false, true)) {
+            return;
+        }
         DebugLog.log("manager dispose: project=" + project.getName());
         if (periodicRefresh != null) {
             periodicRefresh.cancel(false);
             periodicRefresh = null;
         }
+        for (Runnable listener : disposeListeners) {
+            try {
+                listener.run();
+            } catch (Throwable t) {
+                DebugLog.warn("disposeListener: 清理失败（继续释放 manager）", t);
+            }
+        }
+        disposeListeners.clear();
         for (StatusItem item : items) {
             item.uninstall();
         }

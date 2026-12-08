@@ -19,6 +19,11 @@ group = "com.xixka"
 //   旧构建继续生效，用户会看到已被删除/改名的旧条目（幽灵条目）
 version = (project.findProperty("buildVersion") as String?) ?: "0.1.0"
 
+// 默认仍按 2024.1 编译，保证 since-build=241 的真实二进制基线。
+// 本地运行时可用 -PplatformVersion=2026.3.1 在最新统一发行版沙箱中验证
+// （2025.3 起 Community/Ultimate 合并为统一 IDEA 发行版）。
+val platformVersion = providers.gradleProperty("platformVersion").getOrElse("2024.1")
+
 repositories {
     mavenCentral()
 
@@ -29,8 +34,13 @@ repositories {
 
 dependencies {
     intellijPlatform {
-        // 2025.3 之前的 IC 发行版仍用此助手（2.19.0 保留 legacy 支持）
-        intellijIdeaCommunity("2024.1")
+        // 2025.3 之前的 IC 发行版仍用此助手（2.19.0 保留 legacy 支持）；
+        // 默认发布构建不传 platformVersion，始终编译于 2024.1。
+        if (platformVersion == "2024.1") {
+            intellijIdeaCommunity(platformVersion)
+        } else {
+            create(IntelliJPlatformType.IntellijIdea, platformVersion)
+        }
         bundledPlugin("Git4Idea")
         // instrumentationTools() 助手已在插件 2.19.0 移除：javaCompiler()
         // 依赖默认生效，无需显式声明（官方 DependenciesExtension 文档核实）
@@ -59,7 +69,12 @@ intellijPlatform {
             // IOUtil.directBuffersTotalAllocatedSize 均为 241+ 才有（v1.0.1
             // Verifier 对 233 报 6-7 项兼容性错误），233 无法真正运行
             sinceBuild = "241"
-            untilBuild = "299.*"
+            // 官方建议不设固定上限：旧版 299.* 虽覆盖 263，但会再次阻断
+            // 之后的 IDE 主版本，即使插件实际仍可运行。安装兼容性由
+            // Plugin Verifier 对每个目标版本把关，而不是靠 until-build 猜测。
+            untilBuild = provider {
+                null
+            }
         }
     }
 
@@ -69,15 +84,20 @@ intellijPlatform {
     // Marketplace 上传时官方也会跑 Plugin Verifier，这里提前在同一构建里把关。
     // DSL 对照 intellij-platform-gradle-plugin v2.19.0 源码核实（2026-09-22）
     pluginVerification {
-        // 显式固定为仅 COMPATIBILITY_PROBLEMS（= 2.0.1 默认值）：2.19.0 默认
-        // 收紧为 COMPATIBILITY_PROBLEMS + INTERNAL_API_USAGES +
-        // OVERRIDE_ONLY_API_USAGES；本插件镜像原生语言服务微件需触碰
-        // lsWidget 内部 API，收紧默认值会误杀发布，维持 2.0.1 判定口径
-        failureLevel = listOf(VerifyPluginTask.FailureLevel.COMPATIBILITY_PROBLEMS)
+        // 显式固定兼容性判定（2.0.1 默认值），并额外要求动态插件检查：
+        // 本插件支持不重启禁用/启用，NOT_DYNAMIC 必须继续通过。
+        // 不加入 INTERNAL_API_USAGES/OVERRIDE_ONLY_API_USAGES：本插件镜像
+        // 原生语言服务微件需触碰 lsWidget 内部 API，收紧会误杀发布。
+        failureLevel = listOf(
+            VerifyPluginTask.FailureLevel.COMPATIBILITY_PROBLEMS,
+            VerifyPluginTask.FailureLevel.NOT_DYNAMIC,
+        )
         ides {
             // 2.19.0 中 ide() 助手已改名 create()（源码核实：
             // IntelliJPlatformExtension.PluginVerification.Ides 接口）
             create(IntelliJPlatformType.IntellijIdeaCommunity, "2024.1")
+            // 用户故障版本：2026.3.1 / IU-263.8311.190
+            create(IntelliJPlatformType.IntellijIdea, "2026.3.1")
             recommended()
         }
     }

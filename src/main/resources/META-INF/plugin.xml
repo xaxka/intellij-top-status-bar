@@ -15,6 +15,8 @@
 <p>Shown items include: line:column, language service, line separator, file encoding, power save mode, editor selection mode, indent, JSON schema, Git branch, read-only attribute, memory indicator, plus optional aggregator, network location and deploy server cells.</p>
 <p>After installing, add it via <b>Settings | Appearance &amp; Behavior | Menus and Toolbars</b>, select a Main Toolbar group, press <b>+</b> | <b>Add Action…</b> and pick <b>Top Status Bar</b>. Source code and releases: <a href="https://github.com/xixka/intellij-top-status-bar">GitHub</a>.</p>]]></description>
     <change-notes><![CDATA[<ul>
+<li>IntelliJ IDEA 2026.3 compatibility: safely handles the project service being disposed during dynamic plugin unload/reload; the toolbar component no longer throws when disabled and binds again after re-enabling.</li>
+<li>Removed the hard upper IDE build limit; compatibility is verified per release instead of blocking future IDEs with <code>until-build</code>.</li>
 <li>First official release published from CI (tag <code>v*</code>), verified with the IntelliJ Plugin Verifier for 2023.3, 2024.1 and the latest recommended releases.</li>
 <li>Memory indicator: clean text style (e.g. "700 MB / 1700 MB") with a warning color above 90% usage; hover shows native-style detailed memory usage.</li>
 <li>Third-party widgets such as CodeBuddy are no longer handled and are hidden by default.</li>

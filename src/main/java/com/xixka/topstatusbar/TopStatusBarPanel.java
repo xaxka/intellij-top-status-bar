@@ -1,5 +1,6 @@
 package com.xixka.topstatusbar;
 
+import com.intellij.openapi.Disposable;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.project.ProjectManager;
@@ -28,10 +29,11 @@ import java.util.Objects;
  * with New UI styling. When the toolbar runs out of width, low priority
  * items are hidden automatically.
  */
-final class TopStatusBarPanel extends JComponent {
+final class TopStatusBarPanel extends JComponent implements Disposable {
 
     private final List<StatusCell> cells = new ArrayList<>();
     private final Runnable modelListener = this::syncCells;
+    private final Runnable managerDisposeListener = this::dispose;
 
     @Nullable
     private Project project;
@@ -42,6 +44,11 @@ final class TopStatusBarPanel extends JComponent {
     /** 上次自适应隐藏的项集合（调试日志用：只在集合变化时记录，避免 resize 刷屏）。 */
     @Nullable
     private String lastHiddenIds;
+    /**
+     * Dynamic plugin unload disposes the project service while the toolbar can
+     * still hold this component. Once disposed it must never bind again.
+     */
+    private boolean disposed;
 
     TopStatusBarPanel() {
         setLayout(new BoxLayout(this, BoxLayout.X_AXIS));
@@ -90,8 +97,13 @@ final class TopStatusBarPanel extends JComponent {
 
     @Override
     public void addNotify() {
+        if (disposed) {
+            return;
+        }
         super.addNotify();
-        bind();
+        if (!disposed) {
+            bind();
+        }
     }
 
     @Override
@@ -101,7 +113,7 @@ final class TopStatusBarPanel extends JComponent {
     }
 
     private void bind() {
-        if (manager != null) {
+        if (disposed || manager != null) {
             return;
         }
         Project resolved = resolveProject();
@@ -111,25 +123,68 @@ final class TopStatusBarPanel extends JComponent {
             subscribeToProjectOpen();
             return;
         }
+
+        TopStatusBarManager resolvedManager = TopStatusBarManager.getInstance(resolved);
+        if (resolvedManager == null || resolvedManager.isDisposed()) {
+            // The project service disappears while this plugin is being
+            // disabled/unloaded, but the toolbar may still create or notify
+            // this component. Do not leave a half-bound panel behind.
+            DebugLog.log("panel#" + panelId() + " bind: project service 不可用（插件正在禁用/卸载）"
+                    + " → 保持未绑定，等待组件被释放或重新创建");
+            disposeRetryConnection();
+            return;
+        }
+
         DebugLog.log("panel#" + panelId() + " bind: 绑定项目 " + resolved.getName());
         project = resolved;
-        manager = TopStatusBarManager.getInstance(resolved);
+        manager = resolvedManager;
+        manager.addDisposeListener(managerDisposeListener);
+        if (disposed || manager.isDisposed()) {
+            unbind();
+            return;
+        }
         manager.addChangeListener(modelListener);
         syncCells();
     }
 
     private void unbind() {
         DebugLog.log("panel#" + panelId() + " unbind: 移除监听并清空 " + cells.size() + " 个单元格");
-        if (manager != null) {
-            manager.removeChangeListener(modelListener);
-            manager = null;
-        }
+        TopStatusBarManager currentManager = manager;
+        manager = null;
         project = null;
+        if (currentManager != null) {
+            currentManager.removeChangeListener(modelListener);
+            currentManager.removeDisposeListener(managerDisposeListener);
+        }
         cells.clear();
         removeAll();
+        lastHiddenIds = null;
         disposeRetryConnection();
         revalidate();
         repaint();
+    }
+
+    @Override
+    public void dispose() {
+        if (disposed) {
+            return;
+        }
+        disposed = true;
+        DebugLog.log("panel#" + panelId() + " dispose: 插件 service 已释放 → 停止绑定并从工具栏移除");
+        disposeRetryConnection();
+        if (ApplicationManager.getApplication().isDispatchThread()) {
+            disposeOnEdt();
+        } else {
+            ApplicationManager.getApplication().invokeLater(this::disposeOnEdt);
+        }
+    }
+
+    private void disposeOnEdt() {
+        unbind();
+        Container parent = getParent();
+        if (parent != null) {
+            parent.remove(this);
+        }
     }
 
     private void subscribeToProjectOpen() {
@@ -140,9 +195,15 @@ final class TopStatusBarPanel extends JComponent {
         retryConnection.subscribe(ProjectManager.TOPIC, new ProjectManagerListener() {
             @Override
             public void projectOpened(@NotNull Project opened) {
+                if (disposed) {
+                    return;
+                }
                 DebugLog.log("panel#" + panelId() + " projectOpened: " + opened.getName()
                         + " → 延迟到 EDT 重试 bind");
                 SwingUtilities.invokeLater(() -> {
+                    if (disposed) {
+                        return;
+                    }
                     if (manager == null && isShowing()) {
                         disposeRetryConnection();
                         bind();
@@ -164,6 +225,9 @@ final class TopStatusBarPanel extends JComponent {
 
     @Nullable
     private Project resolveProject() {
+        if (disposed) {
+            return null;
+        }
         Object frame = SwingUtilities.getAncestorOfClass(IdeFrame.class, this);
         if (frame instanceof IdeFrame) {
             Project frameProject = ((IdeFrame) frame).getProject();
@@ -184,9 +248,12 @@ final class TopStatusBarPanel extends JComponent {
     }
 
     private void syncCells() {
+        if (disposed) {
+            return;
+        }
         TopStatusBarManager currentManager = manager;
-        if (currentManager == null) {
-            DebugLog.warn("panel#" + panelId() + " syncCells: manager 为空，跳过（监听器在未绑定时被触发？）");
+        if (currentManager == null || currentManager.isDisposed()) {
+            DebugLog.warn("panel#" + panelId() + " syncCells: manager 不可用，跳过（插件卸载或未绑定）");
             return;
         }
         List<StatusItem> currentItems = currentManager.getItems();

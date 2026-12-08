@@ -59,19 +59,21 @@
 
 | 版本 | 自有 6 项 | 镜像 11 项 |
 |---|---|---|
-| 2024.1（241）— 2026.x+（299.*） | 插件设置页（无平台依赖，全版本一致） | 原生「状态栏微件」菜单（该菜单在 241/243/master 均存在，已对照源码核实） |
+| 2024.1（241）— 当前及后续版本（无 `until-build` 上限） | 插件设置页（无平台依赖，全版本一致） | 原生「状态栏微件」菜单（该菜单在 241/243/master 均存在，已对照源码核实） |
 
 插件不注册任何 `statusBarWidgetFactory`，不依赖 2026.x 前端状态栏桥接、不依赖底栏微件实例、不依赖特定版本内部行为。唯一涉及的平台内部 API 是读取菜单开关的 `StatusBarWidgetSettings`（241.14494/262 两版 FQN 与签名一致，已核实），且全部读取都有 fail-open 保护：即使未来版本移除该 API，镜像项保持可见、自有项仍可正常控制，插件不会崩溃。
 
+支持不重启 IDE 动态禁用/启用插件：IDEA 卸载插件时会销毁项目服务，工具栏中仍被平台持有的组件会立即失效并从工具栏移除，不会反复绑定到已不存在的服务。Plugin Verifier 除 2024.1 基线外，还显式覆盖 2026.3.1。
+
 ## 工程与构建
 
-- Gradle 8.8 + IntelliJ Platform Gradle Plugin 2.0.1
-- 目标平台：IntelliJ IDEA Community 2024.1（`sinceBuild=241`，兼容 2024.1+；依赖捆绑的 Git 插件 `Git4Idea`）
+- Gradle 9.7.1 + IntelliJ Platform Gradle Plugin 2.19.0
+- 目标平台：IntelliJ IDEA Community 2024.1（`sinceBuild=241`，无构建号上限；依赖捆绑的 Git 插件 `Git4Idea`）
 - Java 17，源码编码 UTF-8
 - CI（GitHub Actions）执行 `./gradlew buildPlugin -PbuildVersion=0.1.<run_number>` 完成编译与打包验证，每次构建版本号自动递增
 - master 每次 CI 通过后自动发布 dev 预构建到 [GitHub Releases](https://github.com/xixka/intellij-top-status-bar/releases)（tag `dev`，文件名带版本号），可直接下载安装
-- **正式版发布（2026-09-22 起走 CI）**：推送 tag `v*`（如 `v1.0.0`）触发 [release.yml](.github/workflows/release.yml)：按 tag 版本号构建 → 跑 Plugin Verifier（2024.1 / 最新推荐版本）→ 发布 GitHub Releases 正式版；配置了 `MARKETPLACE_PUBLISH_TOKEN` secret 时还会自动上传 JetBrains Marketplace
-- 本地调试沙盒：`./gradlew runIde`（见 AGENTS.md：本地不执行构建，编译验证以 CI 为准）
+- **正式版发布（2026-09-22 起走 CI）**：推送 tag `v*`（如 `v1.0.0`）触发 [release.yml](.github/workflows/release.yml)：按 tag 版本号构建 → 跑 Plugin Verifier（2024.1 / 2026.3.1 / 最新推荐版本）→ 发布 GitHub Releases 正式版；配置了 `MARKETPLACE_PUBLISH_TOKEN` secret 时还会自动上传 JetBrains Marketplace
+- 本地调试沙盒：`./gradlew runIde`；验证最新统一发行版使用 `./gradlew runIde -PplatformVersion=2026.3.1`（仓库约定编译验证以 CI 为准）
 
 ## 升级与排障
 
