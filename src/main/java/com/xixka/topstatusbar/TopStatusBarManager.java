@@ -156,7 +156,13 @@ public final class TopStatusBarManager implements Disposable {
     }
 
     public void addChangeListener(@NotNull Runnable listener) {
+        if (isDisposed()) {
+            return;
+        }
         listeners.add(listener);
+        if (isDisposed()) {
+            listeners.remove(listener);
+        }
     }
 
     public void removeChangeListener(@NotNull Runnable listener) {

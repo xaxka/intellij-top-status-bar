@@ -48,7 +48,7 @@ final class TopStatusBarPanel extends JComponent implements Disposable {
      * Dynamic plugin unload disposes the project service while the toolbar can
      * still hold this component. Once disposed it must never bind again.
      */
-    private boolean disposed;
+    private volatile boolean disposed;
 
     TopStatusBarPanel() {
         setLayout(new BoxLayout(this, BoxLayout.X_AXIS));
