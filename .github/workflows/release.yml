@@ -55,7 +55,7 @@ jobs:
         run: ./gradlew buildPlugin -PbuildVersion="${{ steps.ver.outputs.version }}" --no-daemon --stacktrace
 
       - name: Run Plugin Verifier
-        # 最低支持版本 2023.3 + 编译基线 2024.1 + 当前推荐版本（build.gradle.kts pluginVerification）
+        # 编译基线 2024.1 + 2026.3.1 故障版本 + 当前推荐版本（build.gradle.kts pluginVerification）
         run: ./gradlew verifyPlugin -PbuildVersion="${{ steps.ver.outputs.version }}" --no-daemon --stacktrace
 
       - name: Upload plugin zip artifact
@@ -86,7 +86,7 @@ jobs:
             A compact, New UI-style status bar for the IntelliJ main toolbar.
 
             - Compatibility: IntelliJ IDEA 2024.1+ (since-build 241)
-            - Plugin Verifier passed for 2024.1 / latest recommended releases (see verifier-reports artifact)
+            - Plugin Verifier passed for 2024.1 / 2026.3.1 / latest recommended releases (see verifier-reports artifact)
             - Install via `Settings → Plugins → ⚙ → Install Plugin from Disk…`, or from JetBrains Marketplace once listed
 
       - name: Publish to JetBrains Marketplace

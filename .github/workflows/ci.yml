@@ -5,6 +5,11 @@ on:
     branches: ['**']
   pull_request:
   workflow_dispatch:
+    inputs:
+      buildVersion:
+        description: 'Optional x.y.z version for the build artifacts (default: 0.1.<run_number>)'
+        required: false
+        default: ''
 
 jobs:
   build:
@@ -13,6 +18,10 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: write
+    env:
+      # Manual runs may pass a version greater than the installed release
+      # (e.g. 1.0.3); normal pushes keep the auto-incremented dev version.
+      INPUT_BUILD_VERSION: ${{ github.event.inputs.buildVersion }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -26,11 +35,27 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Derive build version
+        id: ver
+        run: |
+          if [ -n "$INPUT_BUILD_VERSION" ]; then
+            VERSION="$INPUT_BUILD_VERSION"
+          else
+            VERSION="0.1.$GITHUB_RUN_NUMBER"
+          fi
+          case "$VERSION" in
+            [0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "Invalid build version: $VERSION (expected x.y.z)"; exit 1 ;;
+          esac
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Building Top Status Bar $VERSION"
+
       - name: Build plugin
         # 每次 CI 注入递增版本号（0.1.<run_number>）：
         # 版本号不变时 IDE 不会把同 id 同版本的 zip 视为升级，旧构建继续生效，
-        # 已删除/改名的旧动作条目（幽灵条目）会一直残留，用户会误以为修复无效
-        run: ./gradlew buildPlugin -PbuildVersion="0.1.${{ github.run_number }}" --no-daemon --stacktrace
+        # 已删除/改名的旧动作条目（幽灵条目）会一直残留，用户会误以为修复无效。
+        # 手动运行可传 >= 已安装正式版的版本号（如 1.0.3）。
+        run: ./gradlew buildPlugin -PbuildVersion="${{ steps.ver.outputs.version }}" --no-daemon --stacktrace
 
       - name: Upload plugin zip
         uses: actions/upload-artifact@v4
@@ -44,11 +69,11 @@ jobs:
       # pluginVerification 配置决定（2024.1 / 2026.3.1 / recommended）。
       - name: Show verifier target IDEs
         if: github.event_name == 'workflow_dispatch'
-        run: ./gradlew verifyPlugin --list-ides -PbuildVersion="0.1.${{ github.run_number }}" --no-daemon
+        run: ./gradlew verifyPlugin --list-ides -PbuildVersion="${{ steps.ver.outputs.version }}" --no-daemon
 
       - name: Run Plugin Verifier
         if: github.event_name == 'workflow_dispatch'
-        run: ./gradlew verifyPlugin -PbuildVersion="0.1.${{ github.run_number }}" --no-daemon --stacktrace
+        run: ./gradlew verifyPlugin -PbuildVersion="${{ steps.ver.outputs.version }}" --no-daemon --stacktrace
 
       - name: Upload verifier reports
         if: always() && github.event_name == 'workflow_dispatch'
@@ -82,6 +107,6 @@ jobs:
           body: |
             - Branch: ${{ github.ref_name }}
             - Commit: ${{ github.sha }}
-            - Version: 0.1.${{ github.run_number }}
+            - Version: ${{ steps.ver.outputs.version }}
             - Built at: ${{ github.event.head_commit.timestamp }}
           prerelease: true
